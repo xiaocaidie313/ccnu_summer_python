@@ -1,0 +1,92 @@
+import random
+
+# 内置单词库
+word_dict = {
+    "apple": "苹果",
+    "banana": "香蕉",
+    "orange": "橙子",
+    "book": "书本",
+    "computer": "电脑",
+    "student": "学生",
+    "teacher": "老师",
+    "family": "家庭"
+}
+error_words = {}  # 存储错题
+count_all = 0     # 总答题数
+count_right = 0   # 答对数量
+
+# 手动添加单词功能
+def add_word():
+    print("\n===== 手动新增单词 =====")
+    en = input("输入英文单词：").strip()
+    cn = input("输入中文释义：").strip()
+    if en and cn:
+        word_dict[en] = cn
+        print(f"添加成功：{en} - {cn}")
+
+# 英译中模式
+def en_to_cn():
+    global count_all, count_right
+    word_list = list(word_dict.items())
+    random.shuffle(word_list)
+    for en, cn in word_list:
+        user_input = input(f"\n单词：{en} ，写出中文（q退出）：").strip()
+        if user_input.lower() == "q":
+            break
+        count_all += 1
+        if user_input == cn:
+            print("回答正确！")
+            count_right += 1
+        else:
+            print(f"答错啦，正确答案：{cn}")
+            error_words[en] = cn
+
+# 中译英模式
+def cn_to_en():
+    global count_all, count_right
+    word_list = list(word_dict.items())
+    random.shuffle(word_list)
+    for en, cn in word_list:
+        user_input = input(f"\n释义：{cn} ，写出英文（q退出）：").strip()
+        if user_input.lower() == "q":
+            break
+        count_all += 1
+        if user_input == en:
+            print("回答正确！")
+            count_right += 1
+        else:
+            print(f"答错啦，正确答案：{en}")
+            error_words[en] = cn
+
+# 主程序入口
+if __name__ == "__main__":
+    print("===== Python单词背诵工具 =====")
+    while True:
+        print("\n1.开始背诵  2.新增单词  0.结束学习")
+        select = input("请输入选择：").strip()
+        if select == "1":
+            print("\n1.英译中  2.中译英")
+            mode = input("选择背诵模式：").strip()
+            if mode == "1":
+                en_to_cn()
+            elif mode == "2":
+                cn_to_en()
+        elif select == "2":
+            add_word()
+        elif select == "0":
+            break
+        else:
+            print("输入错误，请重新选择！")
+
+    # 结束统计
+    print("\n========= 学习报告 =========")
+    print(f"总答题：{count_all} 道")
+    print(f"答对：{count_right} 道")
+    if count_all > 0:
+        rate = count_right / count_all * 100
+        print(f"正确率：{rate:.1f}%")
+    if error_words:
+        print("\n本次错题整理：")
+        for e, c in error_words.items():
+            print(f"{e} - {c}")
+    print("学习结束！")
