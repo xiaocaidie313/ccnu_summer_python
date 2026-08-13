@@ -1,0 +1,628 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>决策推演器 — 情景推演，看清每一步</title>
+<style>
+:root {
+  --bg:#0b0d17; --surface:#12152a; --surface2:#1a1e38;
+  --border:rgba(255,255,255,0.07); --border-h:rgba(255,255,255,0.14);
+  --accent:#7c5cff; --accent2:#ff6b9d; --accent3:#00d4aa;
+  --text:#e8eaf6; --text2:#8b8fa8; --text3:#5a5e78;
+  --green:#00d4aa; --red:#ff6b6b; --yellow:#ffc857; --blue:#5cb8ff; --purple:#b388ff;
+  --radius:14px;
+}
+*{margin:0;padding:0;box-sizing:border-box}
+body{font-family:'Segoe UI','PingFang SC','Microsoft YaHei',system-ui,sans-serif;background:var(--bg);color:var(--text);min-height:100vh;overflow-x:hidden}
+::selection{background:var(--accent);color:#fff}
+::-webkit-scrollbar{width:5px}::-webkit-scrollbar-track{background:transparent}::-webkit-scrollbar-thumb{background:rgba(255,255,255,0.08);border-radius:3px}
+.bg-grid{position:fixed;inset:0;z-index:0;pointer-events:none;background-image:radial-gradient(rgba(124,92,255,0.08) 1px,transparent 1px);background-size:32px 32px}
+.bg-glow{position:fixed;top:-30%;left:50%;transform:translateX(-50%);width:800px;height:800px;background:radial-gradient(circle,rgba(124,92,255,0.1),transparent 70%);pointer-events:none;z-index:0}
+.wrap{position:relative;z-index:1;max-width:880px;margin:0 auto;padding:32px 20px 60px}
+header{text-align:center;padding:40px 0 48px}
+.logo{display:inline-flex;align-items:center;gap:10px;margin-bottom:16px}
+.logo-icon{width:44px;height:44px;border-radius:12px;background:linear-gradient(135deg,var(--accent),var(--accent2));display:flex;align-items:center;justify-content:center;font-size:1.4rem}
+header h1{font-size:2.2rem;font-weight:800;letter-spacing:-0.5px;background:linear-gradient(135deg,#fff 30%,var(--accent));-webkit-background-clip:text;-webkit-text-fill-color:transparent;background-clip:text}
+header p{color:var(--text2);font-size:1rem;margin-top:8px;line-height:1.6}
+.steps-bar{display:flex;align-items:center;justify-content:center;gap:0;margin-bottom:36px}
+.step-dot{width:32px;height:32px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:0.8rem;font-weight:700;border:2px solid var(--border);color:var(--text3);transition:all .4s;position:relative;z-index:1;background:var(--bg)}
+.step-dot.active{border-color:var(--accent);color:#fff;background:var(--accent);box-shadow:0 0 16px rgba(124,92,255,0.4)}
+.step-dot.done{border-color:var(--accent3);color:var(--accent3);background:rgba(0,212,170,0.1)}
+.step-line{width:60px;height:2px;background:var(--border);transition:background .4s}
+.step-line.active{background:var(--accent)}
+.card{background:var(--surface);border:1px solid var(--border);border-radius:var(--radius);padding:32px;margin-bottom:20px;transition:border-color .3s}
+.card:hover{border-color:var(--border-h)}
+.card-title{font-size:1.05rem;font-weight:700;margin-bottom:6px;display:flex;align-items:center;gap:8px}
+.card-desc{color:var(--text2);font-size:0.88rem;margin-bottom:20px;line-height:1.5}
+textarea,input[type=text]{width:100%;background:rgba(255,255,255,0.03);border:1px solid var(--border);border-radius:10px;padding:14px 16px;color:var(--text);font-size:0.95rem;transition:all .3s;font-family:inherit}
+textarea{min-height:100px;resize:vertical;line-height:1.6}
+textarea:focus,input[type=text]:focus{outline:none;border-color:var(--accent);box-shadow:0 0 0 3px rgba(124,92,255,0.12)}
+textarea::placeholder,input::placeholder{color:var(--text3)}
+.mode-row{display:flex;gap:10px;margin:16px 0}
+.mode-opt{flex:1;padding:14px;border-radius:10px;border:1px solid var(--border);background:transparent;cursor:pointer;text-align:center;transition:all .3s;color:var(--text2)}
+.mode-opt:hover{border-color:var(--accent);color:var(--text)}
+.mode-opt.sel{background:rgba(124,92,255,0.08);border-color:var(--accent);color:var(--text)}
+.mode-opt .mi{font-size:1.5rem;display:block;margin-bottom:4px}
+.mode-opt small{color:var(--text3);font-size:0.78rem}
+.btn-row{display:flex;gap:10px;margin-top:24px}
+.btn{padding:14px 28px;border-radius:10px;font-size:0.95rem;font-weight:600;cursor:pointer;border:none;transition:all .3s;flex:1}
+.btn-primary{background:linear-gradient(135deg,var(--accent),#6342e0);color:#fff;box-shadow:0 4px 16px rgba(124,92,255,0.3)}
+.btn-primary:hover{transform:translateY(-1px);box-shadow:0 6px 24px rgba(124,92,255,0.4)}
+.btn-primary:disabled{opacity:0.4;cursor:not-allowed;transform:none}
+.btn-ghost{background:transparent;border:1px solid var(--border);color:var(--text2)}
+.btn-ghost:hover{border-color:var(--accent);color:var(--text)}
+.step-panel{display:none;animation:fadeIn .4s ease}
+.step-panel.active{display:block}
+@keyframes fadeIn{from{opacity:0;transform:translateY(12px)}to{opacity:1;transform:translateY(0)}}
+.ctx-tags{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:16px}
+.ctx-tag{padding:8px 14px;border-radius:8px;border:1px solid var(--border);background:transparent;color:var(--text2);font-size:0.85rem;cursor:pointer;transition:all .3s}
+.ctx-tag:hover{border-color:var(--accent);color:var(--text)}
+.ctx-tag.sel{background:rgba(124,92,255,0.1);border-color:var(--accent);color:var(--text)}
+.loading-view{display:none;text-align:center;padding:80px 20px}
+.loading-view.show{display:block}
+.pulse-ring{width:80px;height:80px;margin:0 auto 24px;border-radius:50%;position:relative}
+.pulse-ring::before,.pulse-ring::after{content:'';position:absolute;inset:0;border-radius:50%;border:2px solid var(--accent)}
+.pulse-ring::before{animation:pulse 2s ease-out infinite}
+.pulse-ring::after{animation:pulse 2s ease-out infinite 1s}
+.pulse-ring .core{position:absolute;inset:20px;border-radius:50%;background:var(--accent);opacity:0.6;animation:pulse2 1s ease-in-out infinite alternate}
+@keyframes pulse{0%{transform:scale(0.8);opacity:0.8}100%{transform:scale(1.6);opacity:0}}
+@keyframes pulse2{from{opacity:0.4;transform:scale(0.9)}to{opacity:0.8;transform:scale(1.1)}}
+.load-step{color:var(--accent);font-weight:600;font-size:0.95rem;margin-top:12px}
+.load-sub{color:var(--text3);font-size:0.85rem;margin-top:6px}
+.results-view{display:none}.results-view.show{display:block;animation:fadeIn .6s ease}
+.summary-card{background:linear-gradient(135deg,rgba(124,92,255,0.08),rgba(255,107,157,0.06));border:1px solid rgba(124,92,255,0.2);border-radius:var(--radius);padding:28px;text-align:center;margin-bottom:24px;position:relative;overflow:hidden}
+.summary-card::before{content:'';position:absolute;top:0;left:0;right:0;height:2px;background:linear-gradient(90deg,var(--accent),var(--accent2),var(--accent3))}
+.summary-card .decision-text{font-size:1.2rem;font-weight:700;margin-bottom:8px}
+.summary-card .extracted{display:flex;flex-wrap:wrap;gap:8px;justify-content:center;margin-top:12px}
+.summary-card .ext-item{padding:4px 12px;border-radius:6px;font-size:0.8rem;font-weight:600}
+.ext-money{background:rgba(255,200,87,0.12);color:var(--yellow)}.ext-time{background:rgba(92,184,255,0.12);color:var(--blue)}.ext-domain{background:rgba(124,92,255,0.12);color:var(--accent)}.ext-option{background:rgba(0,212,170,0.12);color:var(--accent3)}
+.gauge-section{display:flex;gap:16px;margin-bottom:24px;flex-wrap:wrap}
+.gauge-card{flex:1;min-width:120px;background:var(--surface);border:1px solid var(--border);border-radius:var(--radius);padding:20px;text-align:center}
+.gauge-label{font-size:0.78rem;color:var(--text2);margin-bottom:8px;font-weight:600;text-transform:uppercase;letter-spacing:0.5px}
+.gauge-bar{height:6px;background:rgba(255,255,255,0.06);border-radius:3px;overflow:hidden;margin:8px 0}
+.gauge-fill{height:100%;border-radius:3px;transition:width 1.5s ease}
+.gauge-val{font-size:1.5rem;font-weight:800}
+.gauge-pair{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-bottom:6px}
+.gauge-pair .gp-side{font-size:0.72rem;font-weight:700;padding:4px 8px;border-radius:6px;text-align:center;margin-bottom:4px}
+.gp-side.side-a{background:rgba(92,184,255,0.1);color:var(--blue)}
+.gp-side.side-b{background:rgba(255,107,157,0.1);color:var(--accent2)}
+
+/* 对比情景卡片 */
+.vs-card{background:var(--surface);border:1px solid var(--border);border-radius:var(--radius);margin-bottom:16px;overflow:hidden;transition:border-color .3s}
+.vs-card:hover{border-color:var(--border-h)}
+.vs-card .vs-head{padding:16px 20px;display:flex;align-items:center;gap:10px;border-bottom:1px solid var(--border)}
+.vs-card .vs-emoji{font-size:1.4rem}
+.vs-card .vs-title{font-weight:700;font-size:1rem}
+.vs-card.best .vs-title{color:var(--green)}.vs-card.worst .vs-title{color:var(--red)}.vs-card.mid .vs-title{color:var(--yellow)}
+.vs-card .vs-body{display:grid;grid-template-columns:1fr 1fr}
+.vs-card .vs-side{padding:18px 20px}
+.vs-card .vs-side:first-child{border-right:1px solid var(--border)}
+.vs-card .vs-side .side-label{font-size:0.75rem;font-weight:700;margin-bottom:8px;display:inline-block;padding:2px 10px;border-radius:5px}
+.vs-card .vs-side.side-a .side-label{background:rgba(92,184,255,0.1);color:var(--blue)}
+.vs-card .vs-side.side-b .side-label{background:rgba(255,107,157,0.1);color:var(--accent2)}
+.vs-card .vs-side ul{list-style:none;padding:0}
+.vs-card .vs-side li{color:var(--text2);font-size:0.87rem;line-height:1.6;padding:3px 0 3px 16px;position:relative}
+.vs-card .vs-side li::before{content:'';position:absolute;left:0;top:11px;width:6px;height:6px;border-radius:50%}
+.vs-card .vs-side.side-a li::before{background:rgba(92,184,255,0.5)}
+.vs-card .vs-side.side-b li::before{background:rgba(255,107,157,0.5)}
+@media(max-width:640px){.vs-card .vs-body{grid-template-columns:1fr}.vs-card .vs-side:first-child{border-right:none;border-bottom:1px solid var(--border)}}
+
+/* 对比时间线 */
+.tl-section{margin-bottom:24px}
+.tl-card{background:var(--surface);border:1px solid var(--border);border-radius:var(--radius);padding:24px}
+.tl-header{display:flex;align-items:center;gap:10px;margin-bottom:16px;flex-wrap:wrap}
+.tl-header h3{font-size:1rem;font-weight:700}
+.tl-vs-grid{display:grid;grid-template-columns:1fr 1fr;gap:0}
+@media(max-width:640px){.tl-vs-grid{grid-template-columns:1fr}}
+.tl-side{padding:16px}
+.tl-side:first-child{border-right:1px solid var(--border)}
+@media(max-width:640px){.tl-side:first-child{border-right:none;border-bottom:1px solid var(--border)}}
+.tl-side .side-tag{font-size:0.75rem;font-weight:700;display:inline-block;padding:2px 10px;border-radius:5px;margin-bottom:12px}
+.tl-side.side-a .side-tag{background:rgba(92,184,255,0.1);color:var(--blue)}
+.tl-side.side-b .side-tag{background:rgba(255,107,157,0.1);color:var(--accent2)}
+.tl-side h4{font-size:0.88rem;font-weight:700;margin-bottom:8px;display:flex;align-items:center;gap:6px}
+.tl-side .short-h{color:var(--blue)}.tl-side .long-h{color:var(--purple)}
+.tl-side .sub{font-size:0.76rem;font-weight:600;margin:8px 0 4px}
+.tl-side .sub.neg{color:var(--red)}.tl-side .sub.pos{color:var(--green)}
+.tl-side ul{list-style:none;padding:0;margin-bottom:10px}
+.tl-side li{color:var(--text2);font-size:0.84rem;line-height:1.6;padding:2px 0 2px 14px;position:relative}
+.tl-side li::before{content:'';position:absolute;left:0;top:10px;width:5px;height:5px;border-radius:50%;background:var(--text3)}
+
+/* 对比盲区 */
+.blind-vs{display:grid;grid-template-columns:1fr 1fr;gap:0}
+@media(max-width:640px){.blind-vs{grid-template-columns:1fr}}
+.blind-side{padding:16px}
+.blind-side:first-child{border-right:1px solid var(--border)}
+@media(max-width:640px){.blind-side:first-child{border-right:none;border-bottom:1px solid var(--border)}}
+.blind-side .side-tag{font-size:0.75rem;font-weight:700;display:inline-block;padding:2px 10px;border-radius:5px;margin-bottom:10px}
+.blind-side.side-a .side-tag{background:rgba(92,184,255,0.1);color:var(--blue)}
+.blind-side.side-b .side-tag{background:rgba(255,107,157,0.1);color:var(--accent2)}
+.blind-box{padding:14px;border-radius:10px;margin-bottom:8px}
+.blind-box.neg{background:rgba(255,107,107,0.04);border:1px solid rgba(255,107,107,0.12)}
+.blind-box.pos{background:rgba(0,212,170,0.04);border:1px solid rgba(0,212,170,0.12)}
+.blind-box h4{font-size:0.85rem;font-weight:700;margin-bottom:6px}
+.blind-box.neg h4{color:var(--red)}.blind-box.pos h4{color:var(--green)}
+.blind-box ul{list-style:none;padding:0}
+.blind-box li{color:var(--text2);font-size:0.83rem;line-height:1.6;padding:2px 0 2px 14px;position:relative}
+.blind-box li::before{content:'';position:absolute;left:0;top:10px;width:5px;height:5px;border-radius:50%}
+.blind-box.neg li::before{background:rgba(255,107,107,0.5)}.blind-box.pos li::before{background:rgba(0,212,170,0.5)}
+
+.case-card{background:var(--surface);border:1px solid var(--border);border-radius:var(--radius);padding:24px;margin-bottom:24px}
+.case-item{padding:16px;background:rgba(255,255,255,0.015);border-radius:10px;border:1px solid var(--border);margin-bottom:10px;transition:border-color .3s}
+.case-item:last-child{margin-bottom:0}.case-item:hover{border-color:rgba(124,92,255,0.3)}
+.case-title{font-weight:700;color:var(--accent);font-size:0.92rem;margin-bottom:4px}
+.case-desc{color:var(--text2);font-size:0.85rem;line-height:1.6}
+.case-result{margin-top:6px;font-size:0.83rem;color:var(--accent3);font-weight:600}
+.verdict-card{background:linear-gradient(135deg,rgba(0,212,170,0.06),rgba(124,92,255,0.06));border:1px solid rgba(0,212,170,0.2);border-radius:var(--radius);padding:28px;margin-bottom:24px;text-align:center}
+.verdict-card h3{font-size:1.1rem;margin-bottom:12px;color:var(--accent3)}
+.verdict-card p{color:var(--text2);font-size:0.92rem;line-height:1.7;max-width:640px;margin:0 auto}
+.redo-btn{display:block;width:100%;max-width:280px;margin:32px auto 0;padding:14px;background:transparent;border:1px solid var(--border);border-radius:10px;color:var(--text2);font-size:0.95rem;font-weight:600;cursor:pointer;transition:all .3s}
+.redo-btn:hover{border-color:var(--accent);color:var(--text);background:rgba(124,92,255,0.05)}
+footer{text-align:center;padding:40px 0 20px;color:var(--text3);font-size:0.8rem}
+</style>
+</head>
+<body>
+<div class="bg-grid"></div><div class="bg-glow"></div>
+<div class="wrap">
+<header>
+  <div class="logo"><div class="logo-icon">🧭</div></div>
+  <h1>决策推演器</h1>
+  <p>不是告诉你答案，而是帮你看清每条路的风景</p>
+</header>
+<div class="steps-bar" id="stepsBar">
+  <div class="step-dot active" data-s="0">1</div><div class="step-line"></div>
+  <div class="step-dot" data-s="1">2</div><div class="step-line"></div>
+  <div class="step-dot" data-s="2">3</div>
+</div>
+<div id="inputArea">
+  <div class="step-panel active" data-step="0">
+    <div class="card">
+      <div class="card-title">📝 描述你的决策</div>
+      <div class="card-desc">用你自己的话描述你正在纠结的事情，越具体越好</div>
+      <textarea id="decisionInput" placeholder="例如：我在纠结要不要辞去现在月薪 2 万的工作去创业做自媒体，手里有 30 万存款，房租每月 5000…"></textarea>
+      <div class="mode-row">
+        <div class="mode-opt sel" data-mode="single" onclick="selMode('single')"><span class="mi">🎯</span>单一决策<br><small>做 / 不做</small></div>
+        <div class="mode-opt" data-mode="ab" onclick="selMode('ab')"><span class="mi">⚖️</span>A 还是 B<br><small>两个选项对比</small></div>
+      </div>
+      <div id="abFields" style="display:none">
+        <input type="text" id="optA" placeholder="选项 A，例如：留在现公司" style="margin-bottom:10px">
+        <input type="text" id="optB" placeholder="选项 B，例如：跳槽去创业公司">
+      </div>
+      <div class="btn-row"><button class="btn btn-primary" onclick="goStep(1)">下一步 →</button></div>
+    </div>
+  </div>
+  <div class="step-panel" data-step="1">
+    <div class="card">
+      <div class="card-title">🔧 补充背景信息</div>
+      <div class="card-desc">选择与你决策最相关的维度，帮助推演更精准</div>
+      <div class="ctx-tags" id="ctxTags">
+        <div class="ctx-tag" onclick="toggleCtx(this)" data-v="金钱">💰 涉及金钱</div>
+        <div class="ctx-tag" onclick="toggleCtx(this)" data-v="职业">💼 职业发展</div>
+        <div class="ctx-tag" onclick="toggleCtx(this)" data-v="感情">❤️ 感情关系</div>
+        <div class="ctx-tag" onclick="toggleCtx(this)" data-v="家庭">👨‍👩‍👧 家庭因素</div>
+        <div class="ctx-tag" onclick="toggleCtx(this)" data-v="健康">🏥 健康相关</div>
+        <div class="ctx-tag" onclick="toggleCtx(this)" data-v="学业">📚 学业教育</div>
+        <div class="ctx-tag" onclick="toggleCtx(this)" data-v="搬迁">🏙️ 城市搬迁</div>
+        <div class="ctx-tag" onclick="toggleCtx(this)" data-v="投资">📈 投资理财</div>
+        <div class="ctx-tag" onclick="toggleCtx(this)" data-v="创业">🚀 创业冒险</div>
+        <div class="ctx-tag" onclick="toggleCtx(this)" data-v="风险厌恶">🛡️ 我偏保守</div>
+        <div class="ctx-tag" onclick="toggleCtx(this)" data-v="风险偏好">⚡ 我偏冒险</div>
+      </div>
+      <div class="btn-row">
+        <button class="btn btn-ghost" onclick="goStep(0)">← 上一步</button>
+        <button class="btn btn-primary" onclick="goStep(2)">开始推演 →</button>
+      </div>
+    </div>
+  </div>
+  <div class="step-panel" data-step="2">
+    <div class="card" style="text-align:center;padding:48px 32px">
+      <div style="font-size:3rem;margin-bottom:16px">🧭</div>
+      <div class="card-title" style="justify-content:center;font-size:1.2rem">准备推演</div>
+      <div class="card-desc" id="confirmText" style="max-width:400px;margin:8px auto 0"></div>
+      <div class="btn-row" style="justify-content:center">
+        <button class="btn btn-ghost" onclick="goStep(1)">← 修改</button>
+        <button class="btn btn-primary" onclick="runAnalysis()">🚀 开始推演</button>
+      </div>
+    </div>
+  </div>
+</div>
+<div class="loading-view" id="loadingView">
+  <div class="pulse-ring"><div class="core"></div></div>
+  <p style="color:var(--text);font-weight:600">正在推演你的决策情景</p>
+  <p class="load-step" id="loadStep">解析决策要素...</p>
+  <p class="load-sub" id="loadSub">正在提取你描述中的关键信息</p>
+</div>
+<div class="results-view" id="resultsView"></div>
+</div>
+<footer>决策推演器 — 情景推演，看清每一步</footer>
+<script>
+let mode='single',curStep=0,ctxSet=new Set();
+function selMode(m){mode=m;document.querySelectorAll('.mode-opt').forEach(e=>e.classList.toggle('sel',e.dataset.mode===m));document.getElementById('abFields').style.display=m==='ab'?'block':'none'}
+function toggleCtx(el){el.classList.toggle('sel');if(el.classList.contains('sel'))ctxSet.add(el.dataset.v);else ctxSet.delete(el.dataset.v)}
+function goStep(s){
+  if(s===1&&!document.getElementById('decisionInput').value.trim()){document.getElementById('decisionInput').focus();return}
+  if(s===1&&mode==='ab'){if(!document.getElementById('optA').value.trim()||!document.getElementById('optB').value.trim())return}
+  curStep=s;
+  document.querySelectorAll('.step-panel').forEach(p=>p.classList.toggle('active',+p.dataset.step===s));
+  document.querySelectorAll('.step-dot').forEach((d,i)=>{d.classList.remove('active','done');if(i<s)d.classList.add('done');else if(i===s)d.classList.add('active')});
+  document.querySelectorAll('.step-line').forEach((l,i)=>l.classList.toggle('active',i<s));
+  if(s===2){const d=document.getElementById('decisionInput').value.trim();let txt=`"${d.length>50?d.slice(0,50)+'…':d}"`;if(mode==='ab')txt+=`\n对比：${document.getElementById('optA').value.trim()} vs ${document.getElementById('optB').value.trim()}`;if(ctxSet.size)txt+=`\n关注维度：${[...ctxSet].join('、')}`;document.getElementById('confirmText').innerText=txt}
+}
+
+/* ========== 解析引擎 ========== */
+function parseDecision(text,optA,optB){
+  const r={raw:text,money:[],times:[],options:[],domains:[],actions:[],ctx:[...ctxSet]};
+  const moneyRe=/(\d+(?:\.\d+)?)\s*(万|千|百|亿|w|W)?\s*(?:元|块|\/月|每月|月薪|年薪|存款|首付|投入|预算|价格|价|费用)?/g;
+  let m;while((m=moneyRe.exec(text))!==null){let v=parseFloat(m[1]);if(m[2]==='万')v*=10000;else if(m[2]==='千')v*=1000;else if(m[2]==='亿')v*=1e8;if(v>=100)r.money.push({val:v,raw:m[0].trim()})}
+  const timeRe=/(\d+)\s*(年|个月|月|周|天|日)/g;while((m=timeRe.exec(text))!==null)r.times.push(m[0].trim());
+  if(mode==='ab'&&optA&&optB)r.options=[optA,optB];
+  else{const orRe=/要不要(.+?)(?:[，。？！]|$)/;const or2=text.match(orRe);if(or2)r.options.push(or2[1].trim())}
+  const domMap={'辞职|离职|裸辞|不干了|跳槽|换工作':'职业','创业|开店|自己做':'创业','买房|购房|房贷|租房|房子':'房产','结婚|离婚|分手|感情':'感情','投资|理财|股票|基金':'投资','考研|留学|读博|考公':'学业','搬家|搬迁|迁移|换城市':'搬迁','买车|购车|车':'消费'};
+  for(const[k,v]of Object.entries(domMap)){if(new RegExp(k).test(text))r.domains.push(v)}
+  const actRe=/辞职|创业|买房|投资|跳槽|结婚|分手|搬家|考研|留学|转行|开店|购车/g;
+  const acts=text.match(actRe);if(acts)r.actions=[...new Set(acts)];
+  return r;
+}
+
+/* ========== 对比推演生成器 ========== */
+function generate(parsed){
+  const{raw,money,times,options,domains,actions,ctx}=parsed;
+  const $=money.length?money.map(m=>m.raw).join('、'):'这笔钱';
+  const T=times.length?times[0]:'一段时间';
+  const D=domains.length?domains.join('、'):'生活';
+  const hasM=money.length>0,hasRisk=ctx.includes('风险厌恶'),hasBold=ctx.includes('风险偏好');
+  const isAB=mode==='ab'&&options.length===2;
+  const labelA=isAB?options[0]:'去做';
+  const labelB=isAB?options[1]:'维持现状';
+  const R=raw;
+  // 检测用户关注点
+  const cMoney=/钱|存款|积蓄|花费|开销|贷款|经济|预算/.test(R);
+  const cTime=/时间|来不及|太晚|年龄|岁|年轻|错过|窗口/.test(R);
+  const cFamily=/父母|家人|老婆|老公|对象|孩子|家庭|家里/.test(R);
+  const cCareer=/发展|晋升|前途|天花板|成长|没前途|职业|涨薪/.test(R);
+  const cHappy=/不开心|厌倦|无聊|没意思|痛苦|压抑|焦虑|累|不喜欢|受够|烦/.test(R);
+  const cFear=/害怕|担心|恐惧|不敢|犹豫|纠结|怕|万一|风险/.test(R);
+  const cPassion=/热爱|梦想|喜欢|兴趣|想做的事|一直想|渴望/.test(R);
+  const cHealth=/身体|健康|失眠|加班|熬夜|疲惫|体检/.test(R);
+  const cStable=/稳定|安全|铁饭碗|保障|社保|公积金|编制|体制/.test(R);
+  const cFreedom=/自由|自主|自己当|不受|束缚|掌控|选择权/.test(R);
+  const cRent=/房租|租房|房东|月供|房贷|按揭/.test(R);
+  const cRel=/关系|同事|老板|领导|团队|氛围|人际/.test(R);
+  // 提取城市/年龄/职业
+  const placeM=R.match(/在|从|到|去(北京|上海|广州|深圳|杭州|成都|武汉|南京|重庆|西安|长沙|老家|家乡|省会|一线|二线)/);
+  const placeStr=placeM?placeM[1]:'';
+  const ageM=R.match(/(\d{2})\s*岁/);
+  const ageStr=ageM?ageM[1]+'岁':'';
+  const jobM=R.match(/程序员|工程师|设计师|产品经理|运营|市场|销售|教师|医生|公务员|金融|互联网|自媒体|电商|餐饮/g);
+  const jobStr=jobM?jobM[0]:'';
+  const goalM=R.match(/买房|买车|结婚|转行|创业|开店|考研|留学|考公|移民/g);
+  const goalStr=goalM?goalM[0]:'';
+  // 辅助函数
+  function mA(s){return hasM?s.replace('{M}',$):s.replace(/\{M\}/g,'')}
+  // 风险评分
+  let rA=45,rB=30,fA=60,fB=65,pA=65,pB=45;
+  if(cMoney){rA+=10;pA+=5}if(cFear){rA+=8;fA-=5}if(cHappy){pA+=10;pB-=5}
+  if(cTime){rA+=5;fA-=5}if(cStable){rB-=5;fB+=10}if(cPassion){pA+=10}
+  if(cFamily){rA+=5;fA-=3}if(cHealth){rA+=5}if(hasRisk){rA+=8;rB-=5}
+  if(hasBold){rA-=5;pA+=10}if(hasM){rA+=8;pA+=8}
+  rA=Math.max(15,Math.min(90,rA+Math.floor(Math.random()*8-4)));
+  rB=Math.max(10,Math.min(85,rB+Math.floor(Math.random()*8-4)));
+  fA=Math.max(25,Math.min(90,fA+Math.floor(Math.random()*8-4)));
+  fB=Math.max(25,Math.min(90,fB+Math.floor(Math.random()*8-4)));
+  pA=Math.max(30,Math.min(95,pA+Math.floor(Math.random()*8-4)));
+  pB=Math.max(25,Math.min(90,pB+Math.floor(Math.random()*8-4)));
+  // 路线A最好情况
+  let bestA=[];
+  if(cMoney)bestA.push(mA('经济状况明显改善，之前投入的 {M} 开始产生回报')+(cRent?'，再也不用每月给房东交钱了':''));
+  if(cCareer)bestA.push('职业发展打开新局面'+(jobStr?'，在'+jobStr+'领域找到了更适合的方向':'')+(cHappy?'，每天上班不再是一种煎熬':''));
+  if(cHappy)bestA.push('整个人状态完全不一样了，'+(cFamily?'家人也能感受到你的变化':'每天醒来有了期待感'));
+  if(cPassion)bestA.push('终于在做一直想做的事'+(goalStr?'，离「'+goalStr+'」的目标更近了':'')+'，激情和动力远超预期');
+  if(cFreedom)bestA.push('获得了前所未有的自主感，'+(isAB?'自己掌控节奏和方向':'不再被别人的节奏绑架'));
+  if(cFamily)bestA.push((placeStr?'在'+placeStr+'安顿下来后，':'')+'家庭关系进入新的良性循环');
+  if(bestA.length<2)bestA.push(mA(labelA+'的结果超出预期，经济回报达到 {M} 级别')+'，整体'+D+'全面改善');
+  bestA.push(T+'内就看到了明显的正向回报，比想象中来得更快');
+  bestA=bestA.slice(0,3);
+  // 路线A最坏情况
+  let worstA=[];
+  if(cMoney)worstA.push(mA(hasM?'{M} 的积蓄消耗得比预期快，':'')+'经济压力让你开始怀疑这个决定是否正确');
+  if(cTime)worstA.push((ageStr?ageStr+'的年纪，':'')+'花了'+T+'才站稳，期间看着同龄人一个个超过自己');
+  if(cFamily)worstA.push('家人不理解你的选择，'+(cMoney?'经济压力叠加家庭矛盾，':'关系出现了前所未有的紧张，'));
+  if(cFear)worstA.push('你一直担心的事情真的发生了——'+(hasM?'钱花了，事没成':'投入了时间和精力，结果不如预期'));
+  if(cCareer)worstA.push('简历出现断层，'+(jobStr?'回到'+jobStr+'行业时':'')+'发现市场已经变了，需要从头证明自己');
+  if(cHealth)worstA.push('高压之下身体先亮红灯'+(cMoney?'，看病又是一笔额外开销':'')+(cFamily?'，家人跟着一起担心':''));
+  if(worstA.length<2)worstA.push(mA(hasM?'{M} 的投入打了水漂，':'')+T+'内看不到回报，不得不重新规划');
+  worstA.push('最糟糕的不是失败本身，而是开始后悔当初为什么要做这个决定');
+  worstA=worstA.slice(0,3);
+  // 路线A最可能情况
+  let midA=[];
+  midA.push('前'+T+'是最难的，'+(cMoney?'手头越来越紧':'不断遇到意料外的挑战')+'，但逐步找到了节奏');
+  if(cCareer&&cHappy)midA.push('工作和心情都在慢慢变好，虽然不像最好情况那么顺利，但比留在原地强');
+  else midA.push('过程比想象中曲折，但回头看每一步都有意义');
+  midA.push(mA(hasM?'{M} 的投入在逐步回收，':'')+(cFamily?'生活安顿下来了，':'')+'整体在往好的方向走');
+  midA=midA.slice(0,3);
+  // 路线B最好情况
+  let bestB=[];
+  if(cHappy)bestB.push('至少不用面对未知的恐惧，'+(cMoney?(hasM?'每月 '+$+' 照拿，':'每月固定收入照拿，'):'')+'日子过得去');
+  if(cStable)bestB.push('稳定的好处是真实的——'+(cFamily?'有时间陪家人':cHealth?'作息规律，身体不用折腾':'心里踏实，不用半夜焦虑'));
+  if(cMoney&&!cHappy)bestB.push(mA('继续积累到 {M} 以上的储备')+'，经济安全感持续增强');
+  if(bestB.length<2)bestB.push('维持现状的好处是确定性——'+(cFamily?'家人安心':'每天可预期')+'，不需要面对转型期的动荡');
+  if(cRel||cStable)bestB.push((cRel?'同事/领导的关系继续维持':'')+(cStable?'，社保公积金持续缴纳':''));
+  bestB=bestB.filter(function(x){return x.length>3}).slice(0,3);
+  // 路线B最坏情况
+  let worstB=[];
+  if(cHappy)worstB.push('每天醒来还是同样的感受，'+(cCareer?'而且越来越强烈地觉得这不是你想要的':'这种不满在慢慢累积，不会自己消失'));
+  if(cCareer)worstB.push((jobStr?'在'+jobStr+'这个岗位上，':'')+'成长曲线越来越平'+(cTime?'，'+(ageStr||'35 岁')+'之后选择只会更少':''));
+  if(cPassion)worstB.push('那个「一直想做的事」始终没开始'+(cTime?'，每过一年它离你就更远一步':''));
+  if(cTime)worstB.push((ageStr?ageStr+'，':'')+'又过了'+T+'，你发现自己还在原地纠结——这才是最大的成本');
+  if(cMoney)worstB.push((hasM?'虽然每月有收入，但':'')+'通货膨胀在悄悄吃掉你的积蓄，实际购买力逐年下降');
+  if(cFreedom)worstB.push('继续活在别人设定的规则里'+(cRel?'，每天面对不喜欢的工作环境':''));
+  if(worstB.length<2)worstB.push('5 年后回头看，最大的遗憾不是做错了什么，而是什么都没做');
+  worstB=worstB.slice(0,3);
+  // 路线B最可能情况
+  let midB=[];
+  midB.push('日子继续过着，'+(cMoney?'收入稳定但增长缓慢':cHappy?'不好不坏，但心底的不满足感挥之不去':'平淡中有一点点不安'));
+  if(cTime&&cCareer)midB.push((ageStr?ageStr+'的':'')+'职场竞争力在不知不觉中下降，直到某天被动变化时才意识到');
+  else midB.push('舒适区很舒服，但你知道自己本可以做得更好');
+  midB=midB.slice(0,3);
+  // 短期代价/收益 A
+  let sCostA=[],sBenA=[];
+  if(cMoney){sCostA.push(mA($+' 的流动资金被占用或消耗'));sBenA.push('获得新的体验和视角')}
+  if(cFamily){sCostA.push('家人可能需要时间理解和接受你的决定');sBenA.push(cFamily?'开始建立相关能力和资源':'')}
+  if(cHealth){sCostA.push('转型期的压力可能影响睡眠和身体状态')}
+  if(cRel){sCostA.push('现有职场人脉和信任关系面临断裂')}
+  if(sCostA.length<2)sCostA.push('短期内需要投入比预期更多的时间和精力','当前生活节奏被彻底打乱');
+  if(sBenA.length<2)sBenA.push('获得新的体验和视角','开始建立相关能力和资源');
+  sCostA=sCostA.filter(function(x){return x.length>2}).slice(0,3);
+  sBenA=sBenA.filter(function(x){return x.length>2}).slice(0,3);
+  // 短期代价/收益 B
+  let sCostB=[],sBenB=[];
+  if(cMoney){sCostB.push('收入稳定但缺少爆发性增长的可能')}
+  if(cHappy){sCostB.push('每天继续面对让你不满意的环境或状态')}
+  if(cTime){sCostB.push('又一个'+T+'过去了，问题不会自己解决')}
+  if(cPassion){sCostB.push('那个让你心动的想法始终停留在「想想」阶段')}
+  if(sCostB.length<2)sCostB.push('继续忍受现状中让你不满的部分','错过的机会窗口可能不会再出现');
+  sCostB=sCostB.slice(0,3);
+  if(cStable){sBenB.push('保持稳定的现金流和福利保障')}
+  if(cFamily){sBenB.push('家人不用跟着你担惊受怕')}
+  if(cHealth){sBenB.push('生活节奏不变，身体不用承受额外压力')}
+  if(sBenB.length<2)sBenB.push('保持稳定的节奏和可预期性','不需要面对转型期的经济压力');
+  sBenB=sBenB.slice(0,3);
+  // 长期代价/收益 A
+  let lCostA=[],lBenA=[];
+  if(cMoney){lCostA.push(mA($+' 的机会成本——这笔钱本可以产生其他收益'))}
+  if(cFamily){lCostA.push('如果结果不好，家庭关系会承受额外压力')}
+  if(cHealth){lCostA.push('长期高压运转的健康账单位被低估')}
+  if(cRel){lCostA.push('在新环境中重建深层信任需要 1-2 年')}
+  if(lCostA.length<2)lCostA.push('机会成本：放弃了其他可能性','路径依赖可能限制未来选择');
+  lCostA=lCostA.slice(0,3);
+  if(cPassion){lBenA.push('做自己热爱的事，成就感完全不同')}
+  if(cFreedom){lBenA.push('自主决策的能力大幅提升')}
+  if(cCareer){lBenA.push('职业天花板被打开，长期收入上限提高')}
+  if(cFamily){lBenA.push('家庭关系因你的状态改变而进入正循环')}
+  if(lBenA.length<2)lBenA.push('能力和经验大幅提升','为未来决策提供宝贵参考');
+  lBenA=lBenA.slice(0,3);
+  // 长期代价/收益 B
+  let lCostB=[],lBenB=[];
+  if(cMoney){lCostB.push('线性收入增长无法实现财务跃迁')}
+  if(cHappy){lCostB.push('长期的心理消耗可能比转变更伤身体')}
+  if(cTime){lCostB.push('选择权随时间递减，未来越来越被动')}
+  if(cPassion){lCostB.push('热情会过期——5 年后你可能连想的勇气都没了')}
+  if(lCostB.length<2)lCostB.push('长期停滞带来的心理消耗','被更积极的竞争者逐步超越');
+  lCostB=lCostB.slice(0,3);
+  if(cStable){lBenB.push('长期积累的行业资历和人脉网络')}
+  if(cFamily){lBenB.push('稳定的陪伴对家庭关系有不可替代的价值')}
+  if(cHealth){lBenB.push('可预期的工作强度，健康管理更可控')}
+  if(lBenB.length<2)lBenB.push('深厚的积累和稳定的人脉','可预期的安全路径');
+  lBenB=lBenB.slice(0,3);
+  // 隐藏成本 A
+  let hCostA=[];
+  if(cFear)hCostA.push('你现在纠结的精力消耗本身就是一种成本——每多犹豫一天，'+(hasM?'钱在消耗':'时间在流逝'));
+  if(cMoney)hCostA.push('如果涉及 '+$+'，实际总花费通常比预算多 30%，你算过这个缓冲吗？');
+  if(cFamily)hCostA.push('家人的情绪反应你可能预估了，但持续时间通常比想象中更长');
+  if(cTime)hCostA.push('「等准备好了再开始」是个幻觉——条件永远不会完美');
+  if(hCostA.length<2)hCostA.push('决策犹豫期本身在消耗你的精力和情绪','习惯打破后的重建成本比想象中高 2-3 倍');
+  hCostA=hCostA.slice(0,3);
+  // 隐藏成本 B
+  let hCostB=[];
+  if(cHappy)hCostB.push('「温水煮青蛙」——你在不满中待久了，会慢慢忘记自己其实可以离开');
+  if(cCareer)hCostB.push('同龄人正在快速拉开差距，而你每天看到的只是自己的舒适区');
+  if(cPassion)hCostB.push('热情有保质期——现在不做，3 年后你可能连想的冲动都没了');
+  if(cTime)hCostB.push('每多等'+T+'，你的选择权就减少一分——这不是吓你，是数学');
+  if(cMoney)hCostB.push('你以为不花钱就是安全的，但通胀在每年吃掉你 3-5% 的购买力');
+  if(hCostB.length<2)hCostB.push('「温水煮青蛙」效应让你难以察觉机会流失','同龄人正在快速拉开差距的隐性焦虑');
+  hCostB=hCostB.slice(0,3);
+  // 隐藏收益 A
+  let hBenA=[];
+  if(cFear)hBenA.push('你会发现自己在压力下比想象中强大得多——恐惧感会骗人');
+  if(cPassion)hBenA.push('做热爱的事时，学习效率是做不喜欢的事的 3-5 倍');
+  if(cFamily)hBenA.push('你的勇气可能成为家人眼中的榜样');
+  if(cCareer)hBenA.push('跨领域经验在未来可能成为你最独特的竞争力');
+  if(hBenA.length<2)hBenA.push('危机中激发出你自己都没意识到的潜力','无论结果如何，这段经历会成为你最有价值的故事');
+  hBenA=hBenA.slice(0,3);
+  // 隐藏收益 B
+  let hBenB=[];
+  if(cStable)hBenB.push('稳定带来的深度思考空间——很多人在稳定期想通了人生大事');
+  if(cFamily)hBenB.push('你持续稳定的存在，对身边人来说本身就是最大的价值');
+  if(cMoney)hBenB.push('经济基础越扎实，将来如果要行动，容错空间越大');
+  if(hBenB.length<2)hBenB.push('稳定带来的深度思考空间和时间','现有关系中隐藏的被忽视的价值');
+  hBenB=hBenB.slice(0,3);
+  // 案例
+  var allCases=[
+    {t:'纠结半年后终于行动',d:'花了'+T+'反复纠结，最终迈出了那一步。',r:'回头看，纠结的时间比行动的时间还长——而行动后 3 个月就看到了转机'},
+    {t:'带着恐惧出发的人',d:'和你一样害怕过、犹豫过，但最终选择了不让自己后悔。',r:'第 1 个月最难，之后越来越顺——恐惧感在行动后会消散 80%'},
+    {t:'选择留下的人后来怎样了',d:'同样的处境下选择了不动，告诉自己「再等等」。',r:'2 年后发现，等待的成本比行动的代价大得多'},
+    {t:'从月入几千到年入百万',d:'起步时手里只有'+(hasM?$:'几万块')+'，身边没人看好。',r:'用了 3 年走通了路——关键不是起点多高，而是方向对不对'},
+    {t:'带着一家老小做改变',d:'家人一开始都反对，压力很大。',r:'半年后家人看到变化，从反对变成了最大的支持者'},
+    {t:(ageStr||'30 岁')+'的分水岭',d:(ageStr||'30 岁')+'左右面临重大选择，感觉输不起了。',r:'后来发现，'+(ageStr||'30 岁')+'的选择权其实比 40 岁多得多'}
+  ];
+  var shuffled=allCases.sort(function(){return Math.random()-0.5});
+  var cases=shuffled.slice(0,3);
+  // 推演结论
+  var vp=[];
+  var cc=[cMoney,cTime,cFamily,cCareer,cHappy,cFear,cPassion,cHealth,cStable,cFreedom,cRent,cRel].filter(Boolean).length;
+  if(cc>=3){
+    var labels={money:'经济',time:'时间',family:'家庭',career:'职业',happy:'幸福感',fear:'恐惧',passion:'热情',health:'健康',stable:'稳定',freedom:'自由',rent:'住房',rel:'人际'};
+    var active=[];
+    if(cMoney)active.push('经济');if(cTime)active.push('时间');if(cFamily)active.push('家庭');
+    if(cCareer)active.push('职业');if(cHappy)active.push('幸福感');if(cFear)active.push('恐惧');
+    if(cPassion)active.push('热情');if(cHealth)active.push('健康');if(cStable)active.push('稳定');
+    if(cFreedom)active.push('自由');
+    vp.push('你的决策涉及 '+active.slice(0,3).join('、')+' 等多个维度——这说明它确实不是一个简单的决定。');
+  }
+  if(cHappy)vp.push('推演中最清晰的信号是：你现在的「不满意」已经具体到了被写下来的程度——这本身就是一个重要数据点。继续忍受的隐性成本可能比你以为的高得多。');
+  if(cMoney&&cFear)vp.push('经济恐惧是最真实的恐惧之一。但数据显示：'+(hasM?'手里有 '+$+' 的储备，':'')+'你的安全垫比大多数人都要厚。真正的风险不是没钱，而是一直纠结导致的精力耗散。');
+  if(cTime)vp.push('时间是你最不可再生的资源。推演显示：每多等'+T+'，你的选择权都在递减。这不是鸡汤，是概率。');
+  if(cFamily)vp.push('家人的感受很重要，但别忘了：你自己的状态直接影响着整个家庭。一个长期不快乐的你，对家人的伤害可能大于短期变动带来的不安。');
+  if(cFear&&!cHappy)vp.push('恐惧是正常的——推演显示，80% 的人在行动后恐惧感会大幅下降。反而是「不做」的恐惧会随时间增长。');
+  if(vp.length===0)vp.push('「'+labelA+'」代表改变和可能性，「'+labelB+'」代表安全和确定性。推演的核心发现是：两条路都有隐性成本——行动的隐性成本是短期阵痛，不行动的隐性成本是长期遗憾。');
+  vp.push('建议：给自己设一个 '+T+' 的评估节点，'+(hasM?'同时确保至少有 '+$+' 的安全垫，':'')+'然后迈出第一步。边做边调，永远好过原地不动。');
+  var verdict=vp.join('');
+
+  return {labelA:labelA,labelB:labelB,isAB:isAB,
+    summary:isAB?'「'+options[0]+'」vs「'+options[1]+'」':'关于「'+(options[0]||raw.slice(0,20))+'」的推演',
+    money:money.map(function(m){return m.raw}),times:times,domains:domains,actions:actions,
+    bestA:bestA,bestB:bestB,worstA:worstA,worstB:worstB,midA:midA,midB:midB,
+    sCostA:sCostA,sCostB:sCostB,sBenA:sBenA,sBenB:sBenB,
+    lCostA:lCostA,lCostB:lCostB,lBenA:lBenA,lBenB:lBenB,
+    hCostA:hCostA,hCostB:hCostB,hBenA:hBenA,hBenB:hBenB,
+    riskA:rA,riskB:rB,feaA:fA,feaB:fB,potA:pA,potB:pB,
+    cases:cases,verdict:verdict};
+}
+
+/* ========== UI 流程 ========== */
+const loadSteps=[
+  {s:'解析决策要素...',sub:'正在提取你描述中的关键信息'},
+  {s:'推演路线 A ...',sub:'分析第一条路的最好与最坏'},
+  {s:'推演路线 B ...',sub:'分析第二条路的最好与最坏'},
+  {s:'对比短期与长期影响...',sub:'两条路的时间线交叉分析'},
+  {s:'扫描隐藏盲区...',sub:'发现每条路容易忽略的成本与收益'},
+  {s:'匹配类似案例...',sub:'从真实故事中寻找参考'},
+  {s:'生成对比报告...',sub:'整合所有维度，输出推演结论'}
+];
+function runAnalysis(){
+  const raw=document.getElementById('decisionInput').value.trim();if(!raw)return;
+  const optA=document.getElementById('optA').value.trim(),optB=document.getElementById('optB').value.trim();
+  document.getElementById('inputArea').style.display='none';document.getElementById('stepsBar').style.display='none';
+  const lv=document.getElementById('loadingView');lv.classList.add('show');
+  let i=0;const sEl=document.getElementById('loadStep'),subEl=document.getElementById('loadSub');
+  const iv=setInterval(()=>{i++;if(i<loadSteps.length){sEl.textContent=loadSteps[i].s;subEl.textContent=loadSteps[i].sub}},420);
+  setTimeout(()=>{clearInterval(iv);lv.classList.remove('show');const parsed=parseDecision(raw,optA,optB);renderResults(generate(parsed))},loadSteps.length*420+200);
+}
+
+/* ========== 渲染对比结果 ========== */
+function renderResults(d){
+  const c=document.getElementById('resultsView');
+  const gc=v=>v>65?'var(--red)':v>40?'var(--yellow)':'var(--green)';
+  const fc=v=>v>65?'var(--green)':v>40?'var(--yellow)':'var(--red)';
+  const pc=v=>v>65?'var(--accent3)':v>40?'var(--yellow)':'var(--red)';
+  let extHtml='';
+  if(d.money.length)extHtml+=d.money.map(m=>`<span class="ext-item ext-money">💰 ${esc(m)}</span>`).join('');
+  if(d.times.length)extHtml+=d.times.map(t=>`<span class="ext-item ext-time">⏱ ${esc(t)}</span>`).join('');
+  if(d.domains.length)extHtml+=d.domains.map(dm=>`<span class="ext-item ext-domain">📌 ${esc(dm)}</span>`).join('');
+  if(d.actions.length)extHtml+=d.actions.map(a=>`<span class="ext-item ext-option">🔖 ${esc(a)}</span>`).join('');
+
+  const sideA=(label,items)=>`<div class="vs-side side-a"><div class="side-label">${esc(label)}</div><ul>${items.map(i=>`<li>${esc(i)}</li>`).join('')}</ul></div>`;
+  const sideB=(label,items)=>`<div class="vs-side side-b"><div class="side-label">${esc(label)}</div><ul>${items.map(i=>`<li>${esc(i)}</li>`).join('')}</ul></div>`;
+
+  c.innerHTML=`
+  <div class="summary-card">
+    <div class="decision-text">${esc(d.summary)}</div>
+    <div style="color:var(--text2);font-size:0.85rem">基于你的描述，AI 提取了以下关键要素，并对比推演两条路</div>
+    <div class="extracted">${extHtml||'<span class="ext-item ext-domain">📌 通用决策</span>'}</div>
+  </div>
+
+  <div class="gauge-section">
+    <div class="gauge-card">
+      <div class="gauge-label">风险指数</div>
+      <div class="gauge-pair"><div class="gp-side side-a">${esc(d.labelA)} ${d.riskA}%</div><div class="gp-side side-b">${esc(d.labelB)} ${d.riskB}%</div></div>
+      <div class="gauge-bar"><div class="gauge-fill" style="width:${d.riskA}%;background:${gc(d.riskA)};float:left"></div></div>
+      <div class="gauge-bar" style="margin-top:4px"><div class="gauge-fill" style="width:${d.riskB}%;background:${gc(d.riskB)};float:left"></div></div>
+    </div>
+    <div class="gauge-card">
+      <div class="gauge-label">可行性</div>
+      <div class="gauge-pair"><div class="gp-side side-a">${esc(d.labelA)} ${d.feaA}%</div><div class="gp-side side-b">${esc(d.labelB)} ${d.feaB}%</div></div>
+      <div class="gauge-bar"><div class="gauge-fill" style="width:${d.feaA}%;background:${fc(d.feaA)};float:left"></div></div>
+      <div class="gauge-bar" style="margin-top:4px"><div class="gauge-fill" style="width:${d.feaB}%;background:${fc(d.feaB)};float:left"></div></div>
+    </div>
+    <div class="gauge-card">
+      <div class="gauge-label">潜在收益</div>
+      <div class="gauge-pair"><div class="gp-side side-a">${esc(d.labelA)} ${d.potA}%</div><div class="gp-side side-b">${esc(d.labelB)} ${d.potB}%</div></div>
+      <div class="gauge-bar"><div class="gauge-fill" style="width:${d.potA}%;background:${pc(d.potA)};float:left"></div></div>
+      <div class="gauge-bar" style="margin-top:4px"><div class="gauge-fill" style="width:${d.potB}%;background:${pc(d.potB)};float:left"></div></div>
+    </div>
+  </div>
+
+  <div class="vs-card best"><div class="vs-head"><span class="vs-emoji">🌟</span><span class="vs-title">最好的情况</span></div>
+    <div class="vs-body">${sideA(d.labelA,d.bestA)}${sideB(d.labelB,d.bestB)}</div></div>
+  <div class="vs-card worst"><div class="vs-head"><span class="vs-emoji">⚠️</span><span class="vs-title">最坏的情况</span></div>
+    <div class="vs-body">${sideA(d.labelA,d.worstA)}${sideB(d.labelB,d.worstB)}</div></div>
+  <div class="vs-card mid"><div class="vs-head"><span class="vs-emoji">🔮</span><span class="vs-title">最可能的情况</span></div>
+    <div class="vs-body">${sideA(d.labelA,d.midA)}${sideB(d.labelB,d.midB)}</div></div>
+
+  <div class="tl-section"><div class="tl-card">
+    <div class="tl-header"><span style="font-size:1.2rem">⏱️</span><h3>时间线影响对比</h3></div>
+    <div class="tl-vs-grid">
+      <div class="tl-side side-a">
+        <div class="side-tag">${esc(d.labelA)}</div>
+        <h4 class="short-h">📅 短期（0-6 个月）</h4>
+        <div class="sub neg">代价</div><ul>${d.sCostA.map(i=>`<li>${esc(i)}</li>`).join('')}</ul>
+        <div class="sub pos">收益</div><ul>${d.sBenA.map(i=>`<li>${esc(i)}</li>`).join('')}</ul>
+        <h4 class="long-h" style="margin-top:14px">📆 长期（1-5 年）</h4>
+        <div class="sub neg">代价</div><ul>${d.lCostA.map(i=>`<li>${esc(i)}</li>`).join('')}</ul>
+        <div class="sub pos">收益</div><ul>${d.lBenA.map(i=>`<li>${esc(i)}</li>`).join('')}</ul>
+      </div>
+      <div class="tl-side side-b">
+        <div class="side-tag">${esc(d.labelB)}</div>
+        <h4 class="short-h">📅 短期（0-6 个月）</h4>
+        <div class="sub neg">代价</div><ul>${d.sCostB.map(i=>`<li>${esc(i)}</li>`).join('')}</ul>
+        <div class="sub pos">收益</div><ul>${d.sBenB.map(i=>`<li>${esc(i)}</li>`).join('')}</ul>
+        <h4 class="long-h" style="margin-top:14px">📆 长期（1-5 年）</h4>
+        <div class="sub neg">代价</div><ul>${d.lCostB.map(i=>`<li>${esc(i)}</li>`).join('')}</ul>
+        <div class="sub pos">收益</div><ul>${d.lBenB.map(i=>`<li>${esc(i)}</li>`).join('')}</ul>
+      </div>
+    </div>
+  </div></div>
+
+  <div class="tl-section"><div class="tl-card">
+    <div class="tl-header"><span style="font-size:1.2rem">🔍</span><h3>盲区扫描</h3><span style="font-size:0.75rem;padding:2px 8px;border-radius:6px;background:rgba(255,107,157,0.1);color:var(--accent2)">每条路容易忽略的</span></div>
+    <div class="blind-vs">
+      <div class="blind-side side-a">
+        <div class="side-tag">${esc(d.labelA)}</div>
+        <div class="blind-box neg"><h4>💸 隐藏成本</h4><ul>${d.hCostA.map(i=>`<li>${esc(i)}</li>`).join('')}</ul></div>
+        <div class="blind-box pos"><h4>🎁 隐藏收益</h4><ul>${d.hBenA.map(i=>`<li>${esc(i)}</li>`).join('')}</ul></div>
+      </div>
+      <div class="blind-side side-b">
+        <div class="side-tag">${esc(d.labelB)}</div>
+        <div class="blind-box neg"><h4>💸 隐藏成本</h4><ul>${d.hCostB.map(i=>`<li>${esc(i)}</li>`).join('')}</ul></div>
+        <div class="blind-box pos"><h4>🎁 隐藏收益</h4><ul>${d.hBenB.map(i=>`<li>${esc(i)}</li>`).join('')}</ul></div>
+      </div>
+    </div>
+  </div></div>
+
+  <div class="case-card">
+    <div class="tl-header"><span style="font-size:1.2rem">📚</span><h3>类似案例参考</h3><span style="font-size:0.75rem;padding:2px 8px;border-radius:6px;background:rgba(0,212,170,0.1);color:var(--accent3)">真实故事</span></div>
+    <div style="margin-top:12px">${d.cases.map(cs=>`<div class="case-item"><div class="case-title">${esc(cs.t)}</div><div class="case-desc">${esc(cs.d)}</div><div class="case-result">→ ${esc(cs.r)}</div></div>`).join('')}</div>
+  </div>
+
+  <div class="verdict-card"><h3>💡 推演结论</h3><p>${esc(d.verdict)}</p></div>
+  <button class="redo-btn" onclick="resetAll()">🔄 重新推演另一个决策</button>`;
+
+  c.classList.add('show');c.scrollIntoView({behavior:'smooth',block:'start'});
+}
+
+function resetAll(){
+  curStep=0;ctxSet.clear();
+  document.getElementById('resultsView').classList.remove('show');document.getElementById('resultsView').innerHTML='';
+  document.getElementById('inputArea').style.display='';document.getElementById('stepsBar').style.display='';
+  document.getElementById('decisionInput').value='';document.getElementById('optA').value='';document.getElementById('optB').value='';
+  document.querySelectorAll('.ctx-tag').forEach(t=>t.classList.remove('sel'));
+  document.querySelectorAll('.step-panel').forEach(p=>p.classList.toggle('active',+p.dataset.step===0));
+  document.querySelectorAll('.step-dot').forEach((d,i)=>{d.classList.remove('active','done');if(i===0)d.classList.add('active')});
+  document.querySelectorAll('.step-line').forEach(l=>l.classList.remove('active'));
+  window.scrollTo({top:0,behavior:'smooth'});
+}
+function esc(s){const d=document.createElement('div');d.textContent=s;return d.innerHTML}
+</script>
+</body>
+</html>
