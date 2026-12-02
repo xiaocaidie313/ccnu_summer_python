@@ -1,0 +1,869 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>3D 太空躲避小行星</title>
+
+    <style>
+        * {
+            box-sizing: border-box;
+        }
+
+        html,
+        body {
+            margin: 0;
+            padding: 0;
+            width: 100%;
+            height: 100%;
+            overflow: hidden;
+            background: #000;
+            font-family: Arial, "Microsoft YaHei", sans-serif;
+        }
+
+        canvas {
+            display: block;
+        }
+
+        #ui {
+            position: fixed;
+            top: 20px;
+            left: 20px;
+            z-index: 10;
+            color: white;
+            font-size: 20px;
+            line-height: 1.7;
+            user-select: none;
+            text-shadow: 0 0 8px #000;
+        }
+
+        #score {
+            font-weight: bold;
+        }
+
+        #hint {
+            font-size: 14px;
+            opacity: 0.8;
+        }
+
+        #gameOver {
+            position: fixed;
+            inset: 0;
+            z-index: 20;
+            display: none;
+            align-items: center;
+            justify-content: center;
+            flex-direction: column;
+            color: white;
+            background: rgba(0, 0, 0, 0.65);
+            text-align: center;
+        }
+
+        #gameOver h1 {
+            margin: 0 0 15px;
+            font-size: 56px;
+            color: #ff4444;
+            text-shadow: 0 0 20px #ff0000;
+        }
+
+        #finalScore {
+            font-size: 24px;
+            margin-bottom: 25px;
+        }
+
+        #restartBtn {
+            padding: 12px 30px;
+            border: none;
+            border-radius: 8px;
+            background: #20c968;
+            color: white;
+            font-size: 20px;
+            cursor: pointer;
+        }
+
+        #restartBtn:hover {
+            background: #18a957;
+        }
+    </style>
+</head>
+
+<body>
+
+<div id="ui">
+    <div>🚀 飞行距离：<span id="score">0</span> m</div>
+    <div id="hint">← → 控制飞船移动</div>
+</div>
+
+<div id="gameOver">
+    <h1>GAME OVER</h1>
+    <div id="finalScore">飞行距离：0 m</div>
+    <button id="restartBtn">重新开始</button>
+</div>
+
+<!-- Three.js CDN -->
+<script src="https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.min.js"></script>
+
+<script>
+/* =========================================================
+   3D 太空躲避小行星
+   单文件版本
+   ========================================================= */
+
+// -------------------------
+// 基础变量
+// -------------------------
+
+let scene;
+let camera;
+let renderer;
+
+let ship;
+
+let asteroids = [];
+let stars = [];
+
+let gameRunning = true;
+
+let distance = 0;
+let lastTime = performance.now();
+
+let spawnTimer = 0;
+
+// 飞船移动
+const shipSpeed = 12;
+let moveLeft = false;
+let moveRight = false;
+
+// 小行星速度
+const asteroidSpeed = 35;
+
+// 游戏空间
+const WORLD_WIDTH = 24;
+
+// -------------------------
+// 初始化场景
+// -------------------------
+
+function init() {
+
+    // =====================
+    // Scene
+    // =====================
+
+    scene = new THREE.Scene();
+
+    scene.background = new THREE.Color(0x02030a);
+
+    // =====================
+    // Camera
+    // =====================
+
+    camera = new THREE.PerspectiveCamera(
+        70,
+        window.innerWidth / window.innerHeight,
+        0.1,
+        1000
+    );
+
+    // 相机在飞船后方
+    camera.position.set(0, 3, 8);
+
+    // =====================
+    // Renderer
+    // =====================
+
+    renderer = new THREE.WebGLRenderer({
+        antialias: true
+    });
+
+    renderer.setPixelRatio(
+        Math.min(window.devicePixelRatio, 2)
+    );
+
+    renderer.setSize(
+        window.innerWidth,
+        window.innerHeight
+    );
+
+    document.body.appendChild(renderer.domElement);
+
+    // =====================
+    // 灯光
+    // =====================
+
+    const ambientLight = new THREE.AmbientLight(
+        0xffffff,
+        0.7
+    );
+
+    scene.add(ambientLight);
+
+    const directionalLight = new THREE.DirectionalLight(
+        0xffffff,
+        1.5
+    );
+
+    directionalLight.position.set(
+        5,
+        10,
+        5
+    );
+
+    scene.add(directionalLight);
+
+    // =====================
+    // 创建飞船
+    // =====================
+
+    createShip();
+
+    // =====================
+    // 创建星空
+    // =====================
+
+    createStars();
+
+    // =====================
+    // 键盘事件
+    // =====================
+
+    window.addEventListener(
+        "keydown",
+        handleKeyDown
+    );
+
+    window.addEventListener(
+        "keyup",
+        handleKeyUp
+    );
+
+    // =====================
+    // 窗口大小变化
+    // =====================
+
+    window.addEventListener(
+        "resize",
+        onWindowResize
+    );
+
+    // =====================
+    // 开始游戏循环
+    // =====================
+
+    animate();
+}
+
+
+// -------------------------
+// 创建绿色 Box 飞船
+// -------------------------
+
+function createShip() {
+
+    const geometry = new THREE.BoxGeometry(
+        2.2,
+        0.8,
+        3
+    );
+
+    const material = new THREE.MeshStandardMaterial({
+        color: 0x20e070,
+        roughness: 0.35,
+        metalness: 0.2
+    });
+
+    ship = new THREE.Mesh(
+        geometry,
+        material
+    );
+
+    // 飞船位置
+    ship.position.set(
+        0,
+        0,
+        0
+    );
+
+    scene.add(ship);
+
+
+    // =====================
+    // 飞船尾部发动机
+    // =====================
+
+    const engineGeometry =
+        new THREE.BoxGeometry(
+            0.45,
+            0.3,
+            0.7
+        );
+
+    const engineMaterial =
+        new THREE.MeshBasicMaterial({
+            color: 0x00aaff
+        });
+
+    const engine1 =
+        new THREE.Mesh(
+            engineGeometry,
+            engineMaterial
+        );
+
+    const engine2 =
+        new THREE.Mesh(
+            engineGeometry,
+            engineMaterial
+        );
+
+    engine1.position.set(
+        -0.6,
+        0,
+        1.7
+    );
+
+    engine2.position.set(
+        0.6,
+        0,
+        1.7
+    );
+
+    ship.add(engine1);
+    ship.add(engine2);
+}
+
+
+// -------------------------
+// 创建星空
+// -------------------------
+
+function createStars() {
+
+    const starGeometry =
+        new THREE.SphereGeometry(
+            0.05,
+            4,
+            4
+        );
+
+    const starMaterial =
+        new THREE.MeshBasicMaterial({
+            color: 0xffffff
+        });
+
+    for (let i = 0; i < 500; i++) {
+
+        const star =
+            new THREE.Mesh(
+                starGeometry,
+                starMaterial
+            );
+
+        star.position.set(
+            THREE.MathUtils.randFloat(
+                -80,
+                80
+            ),
+
+            THREE.MathUtils.randFloat(
+                -50,
+                50
+            ),
+
+            THREE.MathUtils.randFloat(
+                -250,
+                50
+            )
+        );
+
+        scene.add(star);
+
+        stars.push(star);
+    }
+}
+
+
+// -------------------------
+// 创建小行星
+// -------------------------
+
+function createAsteroid() {
+
+    const radius =
+        THREE.MathUtils.randFloat(
+            0.8,
+            2.0
+        );
+
+    const geometry =
+        new THREE.SphereGeometry(
+            radius,
+            16,
+            16
+        );
+
+    const material =
+        new THREE.MeshStandardMaterial({
+            color: 0xff2222,
+            roughness: 0.8,
+            metalness: 0.1
+        });
+
+    const asteroid =
+        new THREE.Mesh(
+            geometry,
+            material
+        );
+
+    // 随机 X
+    asteroid.position.x =
+        THREE.MathUtils.randFloat(
+            -WORLD_WIDTH / 2,
+            WORLD_WIDTH / 2
+        );
+
+    // 随机 Y
+    asteroid.position.y =
+        THREE.MathUtils.randFloat(
+            -5,
+            5
+        );
+
+    // 从玩家前方很远的位置生成
+    asteroid.position.z =
+        -THREE.MathUtils.randFloat(
+            70,
+            130
+        );
+
+    // 随机旋转
+    asteroid.rotation.x =
+        Math.random() * Math.PI;
+
+    asteroid.rotation.y =
+        Math.random() * Math.PI;
+
+    asteroid.rotation.z =
+        Math.random() * Math.PI;
+
+    // 保存碰撞半径
+    asteroid.userData.radius = radius;
+
+    scene.add(asteroid);
+
+    asteroids.push(asteroid);
+}
+
+
+// -------------------------
+// 键盘控制
+// -------------------------
+
+function handleKeyDown(event) {
+
+    if (event.key === "ArrowLeft") {
+        moveLeft = true;
+    }
+
+    if (event.key === "ArrowRight") {
+        moveRight = true;
+    }
+}
+
+
+function handleKeyUp(event) {
+
+    if (event.key === "ArrowLeft") {
+        moveLeft = false;
+    }
+
+    if (event.key === "ArrowRight") {
+        moveRight = false;
+    }
+}
+
+
+// -------------------------
+// 更新飞船
+// -------------------------
+
+function updateShip(delta) {
+
+    if (moveLeft) {
+
+        ship.position.x -=
+            shipSpeed * delta;
+    }
+
+    if (moveRight) {
+
+        ship.position.x +=
+            shipSpeed * delta;
+    }
+
+    // 限制飞船不能飞出道路
+    ship.position.x =
+        THREE.MathUtils.clamp(
+            ship.position.x,
+            -WORLD_WIDTH / 2,
+            WORLD_WIDTH / 2
+        );
+
+    // 飞船轻微上下浮动
+    ship.position.y =
+        Math.sin(
+            performance.now() * 0.003
+        ) * 0.15;
+}
+
+
+// -------------------------
+// 更新小行星
+// -------------------------
+
+function updateAsteroids(delta) {
+
+    for (
+        let i = asteroids.length - 1;
+        i >= 0;
+        i--
+    ) {
+
+        const asteroid =
+            asteroids[i];
+
+        // 向玩家方向移动
+        asteroid.position.z +=
+            asteroidSpeed * delta;
+
+        // 小行星旋转
+        asteroid.rotation.x +=
+            delta * 1.2;
+
+        asteroid.rotation.y +=
+            delta * 0.8;
+
+        // =====================
+        // 碰撞检测
+        // =====================
+
+        const dx =
+            asteroid.position.x -
+            ship.position.x;
+
+        const dy =
+            asteroid.position.y -
+            ship.position.y;
+
+        const dz =
+            asteroid.position.z -
+            ship.position.z;
+
+        const distance3D =
+            Math.sqrt(
+                dx * dx +
+                dy * dy +
+                dz * dz
+            );
+
+        const collisionDistance =
+            asteroid.userData.radius + 1.2;
+
+        if (
+            distance3D <
+            collisionDistance
+        ) {
+
+            endGame();
+
+            return;
+        }
+
+        // =====================
+        // 小行星飞过玩家
+        // =====================
+
+        if (asteroid.position.z > 15) {
+
+            scene.remove(asteroid);
+
+            asteroids.splice(
+                i,
+                1
+            );
+        }
+    }
+}
+
+
+// -------------------------
+// 星空移动
+// -------------------------
+
+function updateStars(delta) {
+
+    for (const star of stars) {
+
+        star.position.z +=
+            20 * delta;
+
+        // 如果星星飞过玩家
+        // 从远处重新生成
+
+        if (star.position.z > 20) {
+
+            star.position.z =
+                -250;
+
+            star.position.x =
+                THREE.MathUtils.randFloat(
+                    -80,
+                    80
+                );
+
+            star.position.y =
+                THREE.MathUtils.randFloat(
+                    -50,
+                    50
+                );
+        }
+    }
+}
+
+
+// -------------------------
+// 生成小行星
+// -------------------------
+
+function spawnAsteroids(delta) {
+
+    spawnTimer += delta;
+
+    // 游戏越来越难
+    const spawnInterval =
+        Math.max(
+            0.35,
+            1.0 - distance / 3000
+        );
+
+    if (
+        spawnTimer >=
+        spawnInterval
+    ) {
+
+        spawnTimer = 0;
+
+        createAsteroid();
+
+        // 后期偶尔一次生成两个
+        if (
+            distance > 500 &&
+            Math.random() < 0.25
+        ) {
+
+            createAsteroid();
+        }
+    }
+}
+
+
+// -------------------------
+// 更新得分
+// -------------------------
+
+function updateScore(delta) {
+
+    // 飞船向前飞行的距离
+    distance +=
+        asteroidSpeed * delta;
+
+    document.getElementById(
+        "score"
+    ).textContent =
+        Math.floor(distance);
+}
+
+
+// -------------------------
+// 相机跟随
+// -------------------------
+
+function updateCamera(delta) {
+
+    // 相机跟随飞船 X
+    camera.position.x +=
+        (
+            ship.position.x -
+            camera.position.x
+        ) * 5 * delta;
+
+    // 相机跟随飞船 Y
+    camera.position.y +=
+        (
+            ship.position.y + 3 -
+            camera.position.y
+        ) * 3 * delta;
+
+    // 保持飞船前方视角
+    camera.lookAt(
+        ship.position.x,
+        ship.position.y,
+        -20
+    );
+}
+
+
+// -------------------------
+// 游戏结束
+// -------------------------
+
+function endGame() {
+
+    if (!gameRunning) {
+        return;
+    }
+
+    gameRunning = false;
+
+    document.getElementById(
+        "finalScore"
+    ).textContent =
+        "飞行距离：" +
+        Math.floor(distance) +
+        " m";
+
+    document.getElementById(
+        "gameOver"
+    ).style.display =
+        "flex";
+}
+
+
+// -------------------------
+// 重新开始
+// -------------------------
+
+function restartGame() {
+
+    // 删除所有小行星
+
+    for (const asteroid of asteroids) {
+
+        scene.remove(asteroid);
+    }
+
+    asteroids = [];
+
+    // 重置飞船
+    ship.position.set(
+        0,
+        0,
+        0
+    );
+
+    // 重置游戏数据
+
+    distance = 0;
+
+    spawnTimer = 0;
+
+    gameRunning = true;
+
+    lastTime =
+        performance.now();
+
+    document.getElementById(
+        "score"
+    ).textContent = "0";
+
+    document.getElementById(
+        "gameOver"
+    ).style.display =
+        "none";
+}
+
+
+// -------------------------
+// 游戏主循环
+// -------------------------
+
+function animate() {
+
+    requestAnimationFrame(
+        animate
+    );
+
+    const now =
+        performance.now();
+
+    // 防止切换页面后 delta 太大
+    const delta =
+        Math.min(
+            (now - lastTime) / 1000,
+            0.05
+        );
+
+    lastTime = now;
+
+    if (gameRunning) {
+
+        updateShip(delta);
+
+        updateAsteroids(delta);
+
+        updateStars(delta);
+
+        spawnAsteroids(delta);
+
+        updateScore(delta);
+
+        updateCamera(delta);
+    }
+
+    renderer.render(
+        scene,
+        camera
+    );
+}
+
+
+// -------------------------
+// 窗口大小变化
+// -------------------------
+
+function onWindowResize() {
+
+    camera.aspect =
+        window.innerWidth /
+        window.innerHeight;
+
+    camera.updateProjectionMatrix();
+
+    renderer.setSize(
+        window.innerWidth,
+        window.innerHeight
+    );
+}
+
+
+// -------------------------
+// 重新开始按钮
+// -------------------------
+
+document.getElementById(
+    "restartBtn"
+).addEventListener(
+    "click",
+    restartGame
+);
+
+
+// -------------------------
+// 启动
+// -------------------------
+
+init();
+
+</script>
+
+</body>
+</html>
